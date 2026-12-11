@@ -1,0 +1,26 @@
+# The Linarium repository. GitHub reads this file from the repository root.
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  c:
+    name: C
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the boot plan
+        run: bash scripts/build.sh c
+
+  swift:
+    name: Swift
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the package
+        run: bash scripts/build.sh swift
