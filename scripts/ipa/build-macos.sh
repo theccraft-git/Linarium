@@ -16,13 +16,21 @@ L=$K/.build/logs
 run() {
     name=$1
     shift
+    tries=${RUN_TRIES:-1}
     mkdir -p "$L"
-    if ! "$@" >"$L/$name.log" 2>&1; then
-        echo "---- $name failed ----" >&2
-        tail -n 120 "$L/$name.log" >&2 || true
-        exit 1
-    fi
-    echo "$name ok"
+    attempt=1
+    while [ "$attempt" -le "$tries" ]; do
+        if "$@" >"$L/$name.log" 2>&1; then
+            echo "$name ok"
+            return 0
+        fi
+        echo "---- $name failed (attempt $attempt of $tries) ----" >&2
+        tail -n 80 "$L/$name.log" >&2 || true
+        attempt=$((attempt + 1))
+        [ "$attempt" -le "$tries" ] || break
+        sleep $((attempt * 15))
+    done
+    exit 1
 }
 
 mkdir -p "$B"
@@ -109,8 +117,8 @@ if [ ! -x "$B/venv/bin/python3" ]; then
 fi
 export PATH="$B/venv/bin:$PATH"
 
-run prepare-network dependencies/prepare.sh --product ios-network
-run prepare-gpu dependencies/prepare.sh --product apple-gpu-vulkan-experiment
+RUN_TRIES=6 run prepare-network dependencies/prepare.sh --product ios-network
+RUN_TRIES=6 run prepare-gpu dependencies/prepare.sh --product apple-gpu-vulkan-experiment
 run network dependencies/build-ios-network.sh --platform ios
 run gpu dependencies/build-apple-gpu.sh --platform ios
 run configure-linux cmake --preset kernarium-ios-device
