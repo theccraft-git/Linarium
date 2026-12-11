@@ -45,11 +45,13 @@ set --
 for s in $SRCS; do
     set -- "$@" "$IDROID/$s"
 done
+gcc -c -std=c11 -O2 -D_POSIX_C_SOURCE=200809L -I"$ILINUX/scanout" \
+    -o "$OUT/ivm_scanout.o" "$ILINUX/scanout/ivm_scanout.c"
 g++ -static -O2 -std=c++20 -fno-exceptions -fno-rtti -fno-stack-protector \
     -Wno-unused-parameter -pthread \
     -I"$IDROID/kernel" -I"$ILINUX/scanout" \
     -Wl,-z,max-page-size=65536 \
-    -o "$OUT/ikernel" "$@" "$ILINUX/scanout/ivm_scanout.c" -pthread
+    -o "$OUT/ikernel" "$@" "$OUT/ivm_scanout.o" -pthread
 export GOTOOLCHAIN=auto
 export GOPROXY=https://proxy.golang.org,direct
 export CGO_ENABLED=1
