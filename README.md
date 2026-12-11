@@ -42,3 +42,9 @@ Andarium starts the guest with `kernarium_runtime_loader_select(1)` and a `kerna
 Flavour 2 is the request to add beside flavour 1: load `kernelPath` and `initrdPath`, pass `commandLine`, give the guest `memoryMiB` and `processorCount`, and attach the data disk. Leave `android_release_path`, adb, zygote and the system image unused. The data disk is an iDroid home directory (`root/sbin/launchd` on it), mounted by `ivm-init` at `ivm.home`.
 
 `CLinarium/test_plan.c` checks the plan. On a Mac, `swift test` in this directory runs the same checks through `LinariumCore`. GitHub Actions runs `scripts/build.sh c` on Linux and `scripts/build.sh swift` on macOS.
+
+## Install
+
+The iPhone app is `iVM`. GitHub Actions packs `build/iVM.ipa` (`scripts/make-ipa.sh`) and uploads it as the `iVM` artifact. The three earlier runs did not contain an app: iLinux is a Linux binary, iVM’s other repository is an initramfs, and this one was a library.
+
+The IPA is ad-hoc signed. iOS will not install that signature. On Windows, open it in Sideloadly and sign it with an Apple ID, then trust that Apple ID under Settings → General → VPN & Device Management. The installed app opens and shows the boot plan. It does not start a guest: the hypervisor Andarium uses is not in this repository, and the IPA does not contain a Linux kernel.
