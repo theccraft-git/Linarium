@@ -1,0 +1,136 @@
+#!/bin/sh
+# Build Andarium with the Linux runtime and the iLinux root, then pack an IPA.
+# Run on an Apple silicon Mac after the arm64 guest artifacts exist.
+set -eu
+REPO=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+BOOT_BASE=${IVM_BOOT_BASE:?}
+ROOTFS=${IVM_ROOTFS:?}
+IPA=${IVM_IPA:-$REPO/build/iVM.ipa}
+mkdir -p "$(dirname "$IPA")"
+IPA=$(CDPATH= cd -- "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
+B=/Volumes/LinariumBuild
+IMAGE=$HOME/LinariumBuild.sparsebundle
+K=$B/Kernarium
+L=$K/.build/logs
+
+run() {
+    name=$1
+    shift
+    mkdir -p "$L"
+    if ! "$@" >"$L/$name.log" 2>&1; then
+        echo "---- $name failed ----" >&2
+        tail -n 120 "$L/$name.log" >&2 || true
+        exit 1
+    fi
+    echo "$name ok"
+}
+
+if [ ! -d "$B" ]; then
+    [ -e "$IMAGE" ] || hdiutil create -size 80g -type SPARSEBUNDLE \
+        -fs "Case-sensitive APFS" -volname LinariumBuild "$IMAGE"
+    mkdir -p "$B"
+    hdiutil attach "$IMAGE" -nobrowse -mountpoint "$B"
+fi
+
+export HOMEBREW_NO_AUTO_UPDATE=1
+brew install llvm cmake ninja meson pkgconf autoconf automake zstd make
+export PATH="/opt/homebrew/bin:$PATH"
+export UML_KERNEL_CC=/opt/homebrew/opt/llvm/bin/clang
+export UML_KERNEL_LD=/opt/homebrew/opt/llvm/bin/ld.lld
+export UML_KERNEL_MAKE=/opt/homebrew/bin/gmake
+OBJCOPY=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+
+if [ ! -d "$K/.git" ]; then
+    git clone --depth 1 https://github.com/imxieyi/Kernarium.git "$K"
+fi
+printf 'UML_KERNEL_SOURCE_DIR=%s/linux\n' "$B" > "$K/kernel/mainline-6.18/source-location.conf"
+
+BASE_DIR=$K/.build/rootfs/starter-20260928-boot-base-r1
+mkdir -p "$BASE_DIR" "$L"
+cp "$BOOT_BASE" "$BASE_DIR/uml-boot-base-aarch64.cpio.gz"
+python3 - "$K/tools/rootfs/boot-ramdisk/accepted-aarch64.env" "$BASE_DIR/uml-boot-base-aarch64.cpio.gz" <<'PY'
+import hashlib, pathlib, sys
+env, archive = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+data = archive.read_bytes()
+text = env.read_text()
+text = __import__("re").sub(r"^UML_BOOT_BASE_SIZE=.*$", f"UML_BOOT_BASE_SIZE={len(data)}", text, count=1, flags=__import__("re").M)
+digest = hashlib.sha256(data).hexdigest()
+text = __import__("re").sub(r"^UML_BOOT_BASE_SHA256=.*$", f"UML_BOOT_BASE_SHA256='{digest}'", text, count=1, flags=__import__("re").M)
+env.write_text(text)
+PY
+python3 "$K/tools/rootfs/boot-ramdisk/verify_base.py" --architecture aarch64 \
+    --archive "$BASE_DIR/uml-boot-base-aarch64.cpio.gz"
+
+cd "$K"
+run prepare-kernel dependencies/prepare.sh --product kernel-host-tools
+run prepare-kernel-archives dependencies/prepare.sh \
+    --archive-manifest dependencies/kernel-host-tools/archives.tsv \
+    --cache .build/dependency-cache
+run host-tools dependencies/build-kernel-host-tools.sh
+run kernel-prepare kernel/mainline-6.18/scripts/prepare-source.sh
+run kernel-linux kernel/mainline-6.18/build/build-kernel.sh --slice arm64 --build "$B/build-arm64"
+run kernel-linux-publish kernel/mainline-6.18/build/publish-artifact.py \
+    --source "$B/linux" --build "$B/build-arm64" \
+    --output-root "$K/.build/kernel/artifacts" \
+    --release-id order3-fix-a1 --objcopy "$OBJCOPY"
+run kernel-android kernel/mainline-6.18/build/build-kernel.sh --product android --build "$B/build-android"
+run kernel-android-publish kernel/mainline-6.18/build/publish-artifact.py \
+    --source "$B/linux" --build "$B/build-android" --product android \
+    --output-root "$K/.build/kernel/artifacts" \
+    --release-id order3-fix-d1 --objcopy "$OBJCOPY"
+
+python3 - "$K" <<'PY'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+pairs = [
+    ("mainline-6.18", "accepted-4k.env", "order3-fix-a1"),
+    ("android-6.18", "accepted-android-4k.env", "order3-fix-d1"),
+]
+for family, env_name, release_id in pairs:
+    artifact = root / f".build/kernel/artifacts/{family}-arm64-4k-{release_id}/kernel-artifact.json"
+    release = json.loads(artifact.read_text())["release"]
+    env = root / "kernel/mainline-6.18/artifacts" / env_name
+    text = re.sub(r"^UML_KERNEL_ARTIFACT_RELEASE=.*$", f"UML_KERNEL_ARTIFACT_RELEASE='{release}'", env.read_text(), count=1, flags=re.M)
+    env.write_text(text)
+    print(f"{env_name} -> {release}")
+PY
+
+if [ ! -x "$B/venv/bin/python3" ]; then
+    python3 -m venv "$B/venv"
+    "$B/venv/bin/pip" install -q mako packaging pyyaml
+fi
+export PATH="$B/venv/bin:$PATH"
+
+run prepare-network dependencies/prepare.sh --product ios-network
+run prepare-gpu dependencies/prepare.sh --product apple-gpu-vulkan-experiment
+run network dependencies/build-ios-network.sh --platform ios
+run gpu dependencies/build-apple-gpu.sh --platform ios
+run configure-linux cmake --preset kernarium-ios-device
+run build-linux cmake --build --preset kernarium-ios-device
+run configure-android cmake --preset kernarium-ios-device-android
+run build-android cmake --build --preset kernarium-ios-device-android
+run package Kernarium/scripts/package-ios-frameworks.sh --sdk device
+
+python3 "$REPO/scripts/ipa/patch-andarium.py" "$K"
+mkdir -p "$K/.build/andarium-system"
+cp "$ROOTFS" "$K/.build/andarium-system/ivm-root.ext4"
+
+cd "$K/Andarium"
+run xcodebuild xcodebuild -project Andarium.xcodeproj -scheme Andarium -configuration Release \
+    -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$B/DerivedData" \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+    build
+
+APP=$B/DerivedData/Build/Products/Release-iphoneos/Andarium.app
+[ -d "$APP" ] || { echo "missing $APP" >&2; exit 1; }
+STAGE=$(mktemp -d)
+mkdir -p "$STAGE/Payload"
+cp -R "$APP" "$STAGE/Payload/"
+if command -v codesign >/dev/null 2>&1; then
+    codesign --force --sign - --timestamp=none "$STAGE/Payload/Andarium.app" || echo "ad-hoc signature was not applied"
+fi
+mkdir -p "$(dirname "$IPA")"
+rm -f "$IPA"
+(cd "$STAGE" && zip -r -y "$IPA" Payload)
+cp "$K/Andarium/Config/Andarium.entitlements" "$(dirname "$IPA")/Linarium.entitlements"
+echo "IPA: $IPA"

@@ -35,16 +35,14 @@ CONFIG_UNIX=y
 
 Use virtio-mmio or virtio-pci, whichever the hypervisor already binds.
 
-## The loader
+## The app
 
-Andarium starts the guest with `kernarium_runtime_loader_select(1)` and a `kernarium_runtime_boot` full of Android fields. That loader is in `GuestHost`, which is not in this workspace, so Linarium does not relink Andarium's binary.
+The installable app is Andarium. Start still opens the same session. The boot loads Kernarium's Linux runtime (`kernarium_runtime_loader_select(0)`, framework `KRuntime_6_18_4K`) and an ext4 root whose `/sbin/init` is iLinux. The kernel is the one that runtime framework carries. The Android system image is not in the bundle.
 
-Flavour 2 is the request to add beside flavour 1: load `kernelPath` and `initrdPath`, pass `commandLine`, give the guest `memoryMiB` and `processorCount`, and attach the data disk. Leave `android_release_path`, adb, zygote and the system image unused. The data disk is an iDroid home directory (`root/sbin/launchd` on it), mounted by `ivm-init` at `ivm.home`.
-
-`CLinarium/test_plan.c` checks the plan. On a Mac, `swift test` in this directory runs the same checks through `LinariumCore`. GitHub Actions runs `scripts/build.sh c` on Linux and `scripts/build.sh swift` on macOS.
+`scripts/ipa/build-macos.sh` clones Kernarium, builds that runtime, and packs the IPA. GitHub Actions does it: the `Guest root` job builds the boot ramdisk and the iLinux root on arm64 Linux, and the `IPA` job builds the app on macOS. That job takes a long time.
 
 ## Install
 
-The iPhone app is `iVM`. GitHub Actions packs `build/iVM.ipa` (`scripts/make-ipa.sh`) and uploads it as the `iVM` artifact. The three earlier runs did not contain an app: iLinux is a Linux binary, iVM’s other repository is an initramfs, and this one was a library.
+Download the `iVM` artifact (`iVM.ipa` and `Linarium.entitlements`). On Windows, open the IPA in Sideloadly, sign it with the same Apple ID you use for Andarium, and include `Linarium.entitlements` (increased memory limit and extended virtual addressing). Then trust that Apple ID under Settings → General → VPN & Device Management.
 
-The IPA is ad-hoc signed. iOS will not install that signature. On Windows, open it in Sideloadly and sign it with an Apple ID, then trust that Apple ID under Settings → General → VPN & Device Management. The installed app opens and shows the boot plan. It does not start a guest: the hypervisor Andarium uses is not in this repository, and the IPA does not contain a Linux kernel.
+The home screen name is Linarium. Start boots the Linux kernel and iLinux. iLinux looks for an iOS root at `/var/ivm/root/sbin/launchd` and for `/usr/bin/ikernel`. This root has iLinux and does not yet have that iOS root, so the guest stays up and iOS itself does not appear until those files are in the image.

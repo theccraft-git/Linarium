@@ -25,14 +25,46 @@ jobs:
       - name: Test the package
         run: bash scripts/build.sh swift
 
-  ipa:
-    name: IPA
-    runs-on: macos-latest
+  guest:
+    name: Guest root
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      - name: Pack an installable IPA
-        run: bash scripts/make-ipa.sh
+      - uses: actions/checkout@v4
+        with:
+          repository: theccraft-git/iLinux
+          path: iLinux
+      - name: Boot ramdisk
+        run: bash scripts/ipa/build-boot-base.sh build/uml-boot-base-aarch64.cpio.gz
+      - name: iLinux root
+        run: bash scripts/ipa/make-rootfs.sh iLinux build/ivm-root.ext4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest
+          path: |
+            build/uml-boot-base-aarch64.cpio.gz
+            build/ivm-root.ext4
+
+  ipa:
+    name: IPA
+    needs: guest
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: guest
+          path: build
+      - name: Build Andarium with the Linux runtime
+        env:
+          IVM_BOOT_BASE: ${{ github.workspace }}/build/uml-boot-base-aarch64.cpio.gz
+          IVM_ROOTFS: ${{ github.workspace }}/build/ivm-root.ext4
+          IVM_IPA: ${{ github.workspace }}/build/iVM.ipa
+        run: bash scripts/ipa/build-macos.sh
       - uses: actions/upload-artifact@v4
         with:
           name: iVM
-          path: build/iVM.ipa
+          path: |
+            build/iVM.ipa
+            build/Linarium.entitlements
