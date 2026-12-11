@@ -8,12 +8,19 @@ ROOTFS=${IVM_ROOTFS:?}
 IPA=${IVM_IPA:-$REPO/build/iVM.ipa}
 mkdir -p "$(dirname "$IPA")"
 IPA=$(CDPATH= cd -- "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
+# The image defaults to Xcode 27.1. Kernarium reads
+# CMMotionManager.authorizationStatus, which the iOS 27.2 SDK declares.
+if [ -d /Applications/Xcode_27.2.app ]; then
+    sudo xcode-select -s /Applications/Xcode_27.2.app
+fi
 xcodebuild -version
 SDK=$(xcrun --sdk iphoneos --show-sdk-version)
 echo "iPhoneOS SDK $SDK"
 major=${SDK%%.*}
-if [ "$major" -lt 27 ]; then
-    echo "This runner's iPhoneOS SDK is $SDK. Kernarium's display code needs the iOS 27 SDK (the xcode-27 runner)." >&2
+minor=${SDK#*.}
+minor=${minor%%.*}
+if [ "$major" -lt 27 ] || { [ "$major" -eq 27 ] && [ "$minor" -lt 2 ]; }; then
+    echo "This runner's iPhoneOS SDK is $SDK. Kernarium reads CMMotionManager.authorizationStatus, which the iOS 27.2 SDK declares." >&2
     exit 1
 fi
 B=$HOME/linarium-mnt
