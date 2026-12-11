@@ -34,10 +34,17 @@ jobs:
         with:
           repository: theccraft-git/iLinux
           path: iLinux
+      - uses: actions/checkout@v4
+        with:
+          repository: tiann/iDroid
+          path: iDroid
+          fetch-depth: 1
       - name: Boot ramdisk
         run: bash scripts/ipa/build-boot-base.sh build/uml-boot-base-aarch64.cpio.gz
+      - name: ikernel and fwprep
+        run: bash scripts/ipa/build-guest-tools.sh iDroid iLinux build/guest-tools
       - name: iLinux root
-        run: bash scripts/ipa/make-rootfs.sh iLinux build/ivm-root.ext4
+        run: bash scripts/ipa/make-rootfs.sh iLinux build/ivm-root.ext4 build/guest-tools
       - uses: actions/upload-artifact@v4
         with:
           name: guest

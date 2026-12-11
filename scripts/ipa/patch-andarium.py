@@ -60,7 +60,7 @@ def main() -> None:
             throw CocoaError(.fileWriteUnknown)
         }
         let handle = try FileHandle(forWritingTo: overlay)
-        try handle.truncate(atOffset: 1024 * 1024 * 1024)
+        try handle.truncate(atOffset: 52 * 1024 * 1024 * 1024)
         try handle.close()
         return (rootfs.path, overlay.path)
     }
