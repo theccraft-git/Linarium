@@ -48,7 +48,7 @@ jobs:
   ipa:
     name: IPA
     needs: guest
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4

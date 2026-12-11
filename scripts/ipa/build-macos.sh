@@ -8,6 +8,14 @@ ROOTFS=${IVM_ROOTFS:?}
 IPA=${IVM_IPA:-$REPO/build/iVM.ipa}
 mkdir -p "$(dirname "$IPA")"
 IPA=$(CDPATH= cd -- "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
+xcodebuild -version
+SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+echo "iPhoneOS SDK $SDK"
+major=${SDK%%.*}
+if [ "$major" -lt 27 ]; then
+    echo "This runner's iPhoneOS SDK is $SDK. Kernarium's display code needs the iOS 27 SDK (the xcode-27 runner)." >&2
+    exit 1
+fi
 B=$HOME/linarium-mnt
 IMAGE=$HOME/LinariumBuild.sparsebundle
 K=$B/Kernarium

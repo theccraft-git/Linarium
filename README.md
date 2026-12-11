@@ -39,7 +39,7 @@ Use virtio-mmio or virtio-pci, whichever the hypervisor already binds.
 
 The installable app is Andarium. Start still opens the same session. The boot loads Kernarium's Linux runtime (`kernarium_runtime_loader_select(0)`, framework `KRuntime_6_18_4K`) and an ext4 root whose `/sbin/init` is iLinux. The kernel is the one that runtime framework carries. The Android system image is not in the bundle.
 
-`scripts/ipa/build-macos.sh` clones Kernarium, builds that runtime, and packs the IPA. GitHub Actions does it: the `Guest root` job builds the boot ramdisk and the iLinux root on arm64 Linux, and the `IPA` job builds the app on macOS. That job takes a long time.
+`scripts/ipa/build-macos.sh` clones Kernarium, builds that runtime, and packs the IPA. GitHub Actions does it: the `Guest root` job builds the boot ramdisk and the iLinux root on arm64 Linux, and the `IPA` job builds the app on the `xcode-27` runner, whose iOS 27 SDK is what Kernarium's display code compiles against. That job takes a long time.
 
 ## Install
 
