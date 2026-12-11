@@ -4,7 +4,7 @@ set -eu
 mkdir -p "$(dirname -- "$1")"
 OUT=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")
 sudo apt-get update
-sudo apt-get install -y busybox-static build-essential curl cpio gzip file xz-utils
+sudo apt-get install -y busybox-static build-essential curl cpio gzip file xz-utils fakeroot
 cd /tmp
 curl -fsSL https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz | tar xJ
 cd e2fsprogs-1.47.2
@@ -33,10 +33,13 @@ done
 ln -s ../bin/busybox sbin/blkid
 ln -s ../bin/busybox sbin/switch_root
 ln -s mke2fs sbin/mkfs.ext4
-mknod -m 600 dev/console c 5 1
-mknod -m 666 dev/null c 1 3
 printf '%s\n' '#!/bin/sh' 'echo "UML_BOOT_BASE_ERROR:no per-run /init follows the boot base"' 'exit 1' > init
 chmod 755 init
-mkdir -p "$(dirname "$OUT")"
-find . | LC_ALL=C sort | cpio -o -H newc -R 0:0 | gzip -9 -n > "$OUT"
+# The runner cannot create real device nodes. fakeroot records them in the archive.
+export OUT
+fakeroot -- sh -c '
+  mknod -m 600 dev/console c 5 1
+  mknod -m 666 dev/null c 1 3
+  find . | LC_ALL=C sort | cpio -o -H newc -R 0:0 | gzip -9 -n > "$OUT"
+'
 ls -la "$OUT"
