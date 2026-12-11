@@ -33,12 +33,20 @@ if ! mount | grep -F " on ${B} " >/dev/null; then
 fi
 
 export HOMEBREW_NO_AUTO_UPDATE=1
-brew install llvm cmake ninja meson pkgconf autoconf automake zstd make
-export PATH="/opt/homebrew/bin:$PATH"
+brew install llvm lld cmake ninja meson pkgconf autoconf automake libtool gettext gperf groff zstd make python@3.13
+LT=$(brew --prefix libtool)
+GT=$(brew --prefix gettext)
+PY=$(brew --prefix python@3.13)
+mkdir -p "$B/host-bin"
+ln -sfn "$LT/bin/glibtoolize" "$B/host-bin/libtoolize"
+ln -sfn "$LT/bin/glibtool" "$B/host-bin/libtool"
+export PATH="$B/host-bin:$PY/bin:$GT/bin:/opt/homebrew/bin:$PATH"
+export ACLOCAL_PATH="$LT/share/aclocal:$GT/share/aclocal"
 export UML_KERNEL_CC=/opt/homebrew/opt/llvm/bin/clang
-export UML_KERNEL_LD=/opt/homebrew/opt/llvm/bin/ld.lld
+export UML_KERNEL_LD="$(brew --prefix lld)/bin/ld.lld"
 export UML_KERNEL_MAKE=/opt/homebrew/bin/gmake
 OBJCOPY=/opt/homebrew/opt/llvm/bin/llvm-objcopy
+xcodebuild -downloadComponent MetalToolchain
 
 if [ ! -d "$K/.git" ]; then
     git clone --depth 1 https://github.com/imxieyi/Kernarium.git "$K"
