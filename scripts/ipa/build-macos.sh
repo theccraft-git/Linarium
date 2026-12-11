@@ -8,7 +8,7 @@ ROOTFS=${IVM_ROOTFS:?}
 IPA=${IVM_IPA:-$REPO/build/iVM.ipa}
 mkdir -p "$(dirname "$IPA")"
 IPA=$(CDPATH= cd -- "$(dirname "$IPA")" && pwd)/$(basename "$IPA")
-B=/Volumes/LinariumBuild
+B=$HOME/linarium-mnt
 IMAGE=$HOME/LinariumBuild.sparsebundle
 K=$B/Kernarium
 L=$K/.build/logs
@@ -25,10 +25,10 @@ run() {
     echo "$name ok"
 }
 
-if [ ! -d "$B" ]; then
+mkdir -p "$B"
+if ! mount | grep -F " on ${B} " >/dev/null; then
     [ -e "$IMAGE" ] || hdiutil create -size 80g -type SPARSEBUNDLE \
         -fs "Case-sensitive APFS" -volname LinariumBuild "$IMAGE"
-    mkdir -p "$B"
     hdiutil attach "$IMAGE" -nobrowse -mountpoint "$B"
 fi
 
