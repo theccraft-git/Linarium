@@ -33,7 +33,11 @@ run() {
             return 0
         fi
         echo "---- $name failed (attempt $attempt of $tries) ----" >&2
-        tail -n 80 "$L/$name.log" >&2 || true
+        if [ -f "$L/$name.log" ]; then
+            grep -nE "error:|fatal error|No space left|Killed:|LLVM ERROR|stack dump|Command SwiftCompile" "$L/$name.log" | tail -n 80 >&2 || true
+            echo "---- tail ----" >&2
+            tail -n 40 "$L/$name.log" >&2 || true
+        fi
         attempt=$((attempt + 1))
         [ "$attempt" -le "$tries" ] || break
         sleep $((attempt * 15))
@@ -138,11 +142,19 @@ run package Kernarium/scripts/package-ios-frameworks.sh --sdk device
 python3 "$REPO/scripts/ipa/patch-andarium.py" "$K"
 mkdir -p "$K/.build/andarium-system"
 cp "$ROOTFS" "$K/.build/andarium-system/ivm-root.ext4"
+# The app compile is what remains. The kernel trees and the two runtime
+# build directories are already packaged into the frameworks.
+rm -rf "$B/linux" "$B/build-linux" "$B/build-android" \
+    "$K/.build/kernarium-runtime-ios-device" \
+    "$K/.build/kernarium-runtime-ios-device-android-4k"
+df -h "$B" / || true
+defaults write com.apple.dt.Xcode IDEBuildOperationMaxNumberOfConcurrentCompileTasks -int 1
 
 cd "$K/Andarium"
 run xcodebuild xcodebuild -project Andarium.xcodeproj -scheme Andarium -configuration Release \
     -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$B/DerivedData" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+    SWIFT_ENABLE_EXPLICIT_MODULES=NO COMPILER_INDEX_STORE_ENABLE=NO \
     build
 
 APP=$B/DerivedData/Build/Products/Release-iphoneos/Andarium.app
