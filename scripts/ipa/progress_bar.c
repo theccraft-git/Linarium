@@ -113,7 +113,13 @@ static int open_fb(void) {
         fd = -1;
         return -1;
     }
-    fb_bytes = (size_t)fix.line_length * var.yres;
+    fb_bytes = fix.smem_len;
+    if (fb_bytes < (size_t)fix.line_length * 8) {
+        close(fd);
+        fd = -1;
+        return -1;
+    }
+    if (var.yres > fb_bytes / fix.line_length) var.yres = (uint32_t)(fb_bytes / fix.line_length);
     fb = mmap(0, fb_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (fb == MAP_FAILED) {
         fb = 0;
@@ -148,14 +154,30 @@ static void paint(const char *label, double fraction) {
     fill(x, y, bar_w, bar_h, track);
     fill(x, y, (int)(bar_w * fraction), bar_h, fillc);
     text(x + (bar_w - pw) / 2, y + bar_h + 6 * scale, pct, fg, scale);
+    /* A stripe along the bottom stays visible when a panel covers the middle. */
+    int stripe = bar_h;
+    if (stripe < 24) stripe = 24;
+    if (stripe > (int)var.yres) stripe = (int)var.yres;
+    fill(0, (int)var.yres - stripe, (int)(var.xres * fraction), stripe, fillc);
+    msync(fb, fb_bytes, MS_SYNC);
+    ioctl(fd, FBIOPAN_DISPLAY, &var);
 }
 
 static void report(const char *label, double fraction) {
-    fprintf(stderr, "LINARIUM_PROGRESS %.4f %s\n", fraction, label);
-    int console = open("/dev/console", O_WRONLY | O_NOCTTY);
-    if (console < 0) return;
-    dprintf(console, "LINARIUM_PROGRESS %.4f %s\n", fraction, label);
-    close(console);
+    char line[128];
+    int n = snprintf(line, sizeof line, "LINARIUM_PROGRESS %.4f %s\n", fraction, label);
+    if (n < 0) return;
+    if (n >= (int)sizeof line) n = (int)sizeof line - 1;
+    /* stderr, the console, and UML's serial line. The host reads ssl0,
+     * which is ttyS0, and may not be the same device as stderr. */
+    static const char *const ports[] = {"/dev/ttyS0", "/dev/console", "/dev/tty0"};
+    fputs(line, stderr);
+    for (size_t i = 0; i < sizeof ports / sizeof ports[0]; i++) {
+        int fd = open(ports[i], O_WRONLY | O_NOCTTY | O_NONBLOCK);
+        if (fd < 0) continue;
+        if (write(fd, line, (size_t)n) < 0) {}
+        close(fd);
+    }
 }
 
 void linarium_show(const char *label, double fraction) {

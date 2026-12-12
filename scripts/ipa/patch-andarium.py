@@ -166,8 +166,8 @@ def main() -> None:
         while let end = firmwareConsole.firstIndex(of: "\\n") {
             let line = firmwareConsole[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
             firmwareConsole.removeSubrange(...end)
-            guard line.hasPrefix("LINARIUM_PROGRESS ") else { continue }
-            let rest = line.dropFirst("LINARIUM_PROGRESS ".count)
+            guard let mark = line.range(of: "LINARIUM_PROGRESS ") else { continue }
+            let rest = line[mark.upperBound...]
             let parts = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
             guard let head = parts.first, let fraction = Double(head) else { continue }
             model?.firmwareFraction = min(1, max(0, fraction))
@@ -180,30 +180,70 @@ def main() -> None:
     )
     replace(
         boot,
-        '''            Text(kind == .recovery ? "Recovery" : "Andarium")
-                .font(.largeTitle.weight(.bold))
-                .padding(.horizontal, 4)
-                .accessibilityAddTraits(.isHeader)
+        '''        VStack(spacing: 0) {
+            statusLine(frozen: frozen != nil && !clockRuns)
 ''',
-        '''            Text(kind == .recovery ? "Recovery" : "Andarium")
-                .font(.largeTitle.weight(.bold))
-                .padding(.horizontal, 4)
-                .accessibilityAddTraits(.isHeader)
+        '''        VStack(spacing: 0) {
+            statusLine(frozen: frozen != nil && !clockRuns)
+            FirmwareProgressCard(label: model.firmwareLabel, fraction: model.firmwareFraction)
+''',
+    )
+    replace(
+        boot,
+        '''/// The boot screen's panels: a flat translucent fill over the dimmed
+''',
+        '''/// The first-boot download and install, shown from the first moment so a
+/// guest that has not reported yet still has a spinner.
+struct FirmwareProgressCard: View {
+    let label: String
+    let fraction: Double?
 
-            if let fraction = model.firmwareFraction {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(model.firmwareLabel.isEmpty ? "iOS" : model.firmwareLabel)
-                        .font(.subheadline.weight(.semibold))
-                    ProgressView(value: min(1, max(0, fraction)))
-                        .tint(Color.accentColor)
-                    Text("\\(Int((fraction * 100).rounded()))%")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(BootPanel(dimmed: dimmed, radius: 22))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label.isEmpty ? "Starting" : label)
+                .font(.headline)
+            if let fraction = fraction {
+                ProgressBar(value: min(1, max(0, fraction)), height: 12, label: label.isEmpty ? "Starting" : label)
+                Text("\\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(Color.accentColor)
+                    .frame(maxWidth: .infinity, minHeight: 12)
             }
+        }
+        .padding(16)
+        .frame(maxWidth: 640, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .background(
+            Color(.secondarySystemGroupedBackground).opacity(0.92),
+            in: .rect(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+}
+
+/// The boot screen's panels: a flat translucent fill over the dimmed
+''',
+    )
+    session = root / "Andarium/Andarium/Live/SessionView.swift"
+    replace(
+        session,
+        '''        content
+            // The text message bar, over Android and above the keyboard.
+            .overlay(alignment: .bottom) { TextMessageBarOverlay() }
+''',
+        '''        content
+            .overlay(alignment: .top) {
+                if model.firmwareFraction.map({ $0 < 1 }) ?? true {
+                    FirmwareProgressCard(label: model.firmwareLabel, fraction: model.firmwareFraction)
+                        .padding(.top, 8)
+                }
+            }
+            // The text message bar, over Android and above the keyboard.
+            .overlay(alignment: .bottom) { TextMessageBarOverlay() }
 ''',
     )
     replace(project, "KRuntime_Android_6_18_4K", "KRuntime_6_18_4K")
