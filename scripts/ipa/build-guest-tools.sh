@@ -32,15 +32,18 @@ if "ILINUX_SCANOUT" not in text:
 else:
     print("hostlink.cpp already publishes the scanout")
 PY
-SRCS="
-kernel/main.cpp kernel/log.cpp kernel/darwin.cpp kernel/vm.cpp kernel/loader.cpp
-kernel/commpage.cpp kernel/path.cpp kernel/identity.cpp kernel/signals.cpp
-kernel/isa_compat.cpp kernel/entry.S kernel/trap.cpp kernel/bsd.cpp kernel/bsd_fd.cpp
-kernel/bsd_sysctl.cpp kernel/bsd_proc.cpp kernel/bsd_fs.cpp kernel/bsd_net.cpp
-kernel/bsd_misc.cpp kernel/codesign.cpp kernel/mach.cpp kernel/mig.cpp kernel/ipc.cpp
-kernel/iosurface.cpp kernel/gpu.cpp kernel/shm.cpp kernel/proc.cpp kernel/memobj.cpp
-kernel/iokit.cpp kernel/battery.cpp kernel/hostlink.cpp kernel/threads.cpp kernel/kevent.cpp
-"
+SRCS=$(python3 - "$IDROID/CMakeLists.txt" <<'PY'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+match = re.search(r"add_executable\(\s*ikernel\s*(.*?)\)", text, re.S)
+if not match:
+    raise SystemExit("CMakeLists.txt has no ikernel target")
+files = re.findall(r"kernel/\S+", match.group(1))
+if not files:
+    raise SystemExit("ikernel target lists no sources")
+print(" ".join(files))
+PY
+)
 set --
 for s in $SRCS; do
     set -- "$@" "$IDROID/$s"
