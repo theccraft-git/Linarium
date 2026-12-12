@@ -13,6 +13,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "progress_bar.h"
+
 static void say(const char *line) {
     fprintf(stderr, "Linarium: %s\n", line);
 }
@@ -102,19 +104,44 @@ static void network(void) {
     say("the guest network did not come up");
 }
 
-static void install_ios(void) {
-    if (access("/var/ivm/root/sbin/launchd", F_OK) == 0) return;
-    say("iOS is not installed yet; downloading it from Apple");
-    network();
-    for (;;) {
-        if (access("/var/ivm/root/sbin/launchd", F_OK) == 0) return;
-        char *fetch[] = {"/usr/bin/fetch-firmware", "/var/ivm/firmware", 0};
-        if (run(fetch) != 0) {
-            say("the Apple download failed; retrying");
-            sleep(15);
-            continue;
-        }
-        char *prep[] = {
+static double install_fraction(const char *step, long long a, long long b, int have_progress) {
+    double base = 0, span = 0;
+    if (!strcmp(step, "system")) {
+        base = 0;
+        span = 0.45;
+        if (have_progress) return base + span * (a / 8388608000.0);
+    } else if (!strcmp(step, "cryptex")) {
+        base = 0.45;
+        span = 0.30;
+        if (have_progress) return base + span * (a / 2415919104.0);
+    } else if (!strcmp(step, "cache")) {
+        base = 0.75;
+        span = 0.15;
+    } else if (!strcmp(step, "registry")) {
+        base = 0.90;
+        span = 0.04;
+    } else if (!strcmp(step, "data")) {
+        base = 0.94;
+        span = 0.05;
+    } else if (!strcmp(step, "done")) {
+        return 1;
+    } else {
+        return -1;
+    }
+    if (have_progress && b > 0) return base + span * ((double)a / (double)b);
+    return base;
+}
+
+static int install_root(void) {
+    int fds[2];
+    if (pipe(fds) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        dup2(fds[1], STDOUT_FILENO);
+        close(fds[0]);
+        close(fds[1]);
+        char *argv[] = {
             "/usr/bin/fwprep", "install",
             "-firmware", "/var/ivm/firmware",
             "-root", "/var/ivm/root",
@@ -122,8 +149,59 @@ static void install_ios(void) {
             "-device", "iPhone14,7",
             0
         };
-        if (run(prep) != 0) {
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    close(fds[1]);
+    FILE *in = fdopen(fds[0], "r");
+    char line[256];
+    char step[32] = "system";
+    linarium_show("Installing iOS", 0);
+    if (in) {
+        while (fgets(line, sizeof line, in)) {
+            fputs(line, stderr);
+            if (!strncmp(line, "step ", 5)) {
+                snprintf(step, sizeof step, "%s", line + 5);
+                char *nl = strchr(step, '\n');
+                if (nl) *nl = 0;
+                double fraction = install_fraction(step, 0, 0, 0);
+                if (fraction >= 0) linarium_show("Installing iOS", fraction);
+            } else if (!strncmp(line, "progress ", 9)) {
+                long long a = 0, b = 0;
+                if (sscanf(line + 9, "%lld %lld", &a, &b) >= 1) {
+                    double fraction = install_fraction(step, a, b, 1);
+                    if (fraction >= 0) linarium_show("Installing iOS", fraction);
+                }
+            }
+        }
+        fclose(in);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        linarium_show("Installing iOS", 1);
+        return 0;
+    }
+    return -1;
+}
+
+static void install_ios(void) {
+    if (access("/var/ivm/root/sbin/launchd", F_OK) == 0) return;
+    say("iOS is not installed yet; downloading it from Apple");
+    linarium_show("Downloading iOS", 0);
+    network();
+    for (;;) {
+        if (access("/var/ivm/root/sbin/launchd", F_OK) == 0) return;
+        char *fetch[] = {"/usr/bin/fetch-firmware", "/var/ivm/firmware", 0};
+        if (run(fetch) != 0) {
+            say("the Apple download failed; retrying");
+            linarium_show("Downloading iOS", 0);
+            sleep(15);
+            continue;
+        }
+        if (install_root() != 0) {
             say("preparing the iOS root failed; retrying");
+            linarium_show("Installing iOS", 0);
             sleep(15);
             continue;
         }

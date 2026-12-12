@@ -13,8 +13,8 @@ SRC=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 LINK="-static -Wl,-z,max-page-size=65536"
-gcc $LINK -O2 -o "$WORK/init" "$SRC/guest-init.c"
-gcc $LINK -O2 -o "$WORK/fetch-firmware" "$SRC/fetch-firmware.c" -lmbedtls -lmbedx509 -lmbedcrypto -lz
+gcc $LINK -O2 -o "$WORK/init" "$SRC/guest-init.c" "$SRC/progress_bar.c"
+gcc $LINK -O2 -o "$WORK/fetch-firmware" "$SRC/fetch-firmware.c" "$SRC/progress_bar.c" -lmbedtls -lmbedx509 -lmbedcrypto -lz
 gcc $LINK -std=c11 -Wall -Wextra -O2 -I"$ILINUX/scanout" -D_POSIX_C_SOURCE=200809L \
     -o "$WORK/ilinux" \
     "$ILINUX/src/ilinux.c" "$ILINUX/src/present.c" "$ILINUX/src/battery.c" \

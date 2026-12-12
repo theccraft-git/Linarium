@@ -18,6 +18,8 @@ def replace(path: Path, old: str, new: str, count: int = 1) -> None:
 def main() -> None:
     root = Path(sys.argv[1]).resolve()
     runtime = root / "Andarium/Andarium/Live/LiveRuntime.swift"
+    model = root / "Andarium/Andarium/Shared/Model.swift"
+    boot = root / "Andarium/Andarium/Shared/BootView.swift"
     project = root / "Andarium/Andarium.xcodeproj/project.xcproj"
     if not runtime.is_file() or not project.is_file():
         raise SystemExit(f"not an Andarium tree: {root}")
@@ -130,6 +132,80 @@ def main() -> None:
         "    private nonisolated static func withOptionalCString",
     )
 
+    replace(
+        model,
+        "    var preparingDisk = false\n    var diskProgress: Double?\n",
+        "    var preparingDisk = false\n    var diskProgress: Double?\n"
+        "    /// The guest's report of the Apple firmware download, from 0 to 1.\n"
+        "    var firmwareFraction: Double?\n"
+        "    var firmwareLabel = \"\"\n",
+    )
+    replace(
+        runtime,
+        "    /// The sink of the run's console; a test sets its own.\n    var console: ConsoleSink?\n",
+        "    /// The sink of the run's console; a test sets its own.\n    var console: ConsoleSink?\n"
+        "    /// The tail of a console chunk that did not end on a newline.\n"
+        "    private var firmwareConsole = \"\"\n",
+    )
+    replace(
+        runtime,
+        "        kernarium_runtime_loader_set_console_output_handler { data in sink.feed(data) }\n",
+        "        kernarium_runtime_loader_set_console_output_handler { [weak self] data in\n"
+        "            self?.takeFirmwareProgress(data)\n"
+        "        }\n",
+    )
+    replace(
+        runtime,
+        "    func makeConsoleSink() -> ConsoleSink {\n",
+        '''    private func takeFirmwareProgress(_ data: Data) {
+        console?.feed(data)
+        firmwareConsole.append(String(decoding: data, as: UTF8.self))
+        if firmwareConsole.count > 8192 {
+            firmwareConsole.removeFirst(firmwareConsole.count - 4096)
+        }
+        while let end = firmwareConsole.firstIndex(of: "\\n") {
+            let line = firmwareConsole[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+            firmwareConsole.removeSubrange(...end)
+            guard line.hasPrefix("LINARIUM_PROGRESS ") else { continue }
+            let rest = line.dropFirst("LINARIUM_PROGRESS ".count)
+            let parts = rest.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            guard let head = parts.first, let fraction = Double(head) else { continue }
+            model?.firmwareFraction = min(1, max(0, fraction))
+            model?.firmwareLabel = parts.count > 1 ? String(parts[1]) : "iOS"
+        }
+    }
+
+    func makeConsoleSink() -> ConsoleSink {
+''',
+    )
+    replace(
+        boot,
+        '''            Text(kind == .recovery ? "Recovery" : "Andarium")
+                .font(.largeTitle.weight(.bold))
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+''',
+        '''            Text(kind == .recovery ? "Recovery" : "Andarium")
+                .font(.largeTitle.weight(.bold))
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+
+            if let fraction = model.firmwareFraction {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(model.firmwareLabel.isEmpty ? "iOS" : model.firmwareLabel)
+                        .font(.subheadline.weight(.semibold))
+                    ProgressView(value: min(1, max(0, fraction)))
+                        .tint(Color.accentColor)
+                    Text("\\(Int((fraction * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(BootPanel(dimmed: dimmed, radius: 22))
+            }
+''',
+    )
     replace(project, "KRuntime_Android_6_18_4K", "KRuntime_6_18_4K")
     replace(project, '"com.imxieyi.andarium"', '"dev.ivm.linarium"')
     text = project.read_text(encoding="utf-8")

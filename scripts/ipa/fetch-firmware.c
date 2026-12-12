@@ -18,6 +18,16 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
+#include "progress_bar.h"
+
+static int64_t downloaded;
+#define DOWNLOAD_TOTAL (51588LL + 2415919104LL + 8388608000LL)
+
+static void note_downloaded(int64_t n) {
+    downloaded += n;
+    linarium_show("Downloading iOS", (double)downloaded / (double)DOWNLOAD_TOTAL);
+}
+
 #define HOST "updates.cdn-apple.com"
 #define PATH_IPSW \
     "/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/" \
@@ -166,6 +176,8 @@ static int https_range(const char *range, uint8_t **mem, size_t *mem_len, FILE *
         } else if (fwrite(buf, 1, (size_t)r, out) != (size_t)r) {
             if (errno == ENOSPC) die("not enough free storage (the iOS firmware needs about 50 GB)");
             die("could not write the firmware");
+        } else {
+            note_downloaded(r);
         }
         left -= r;
     }
@@ -291,6 +303,7 @@ static void download_one(const struct member *m, const char *dir) {
     snprintf(part, sizeof part, "%s.part", path);
     if (access(path, F_OK) == 0) {
         fprintf(stderr, "Linarium: %s already downloaded\n", base);
+        note_downloaded(m->compressed);
         return;
     }
     FILE *out = fopen(part, "ab");
@@ -304,6 +317,7 @@ static void download_one(const struct member *m, const char *dir) {
         out = fopen(part, "wb");
         if (!out) die("could not restart the firmware file");
     }
+    if (have > 0) note_downloaded(have);
     if (have < m->compressed) {
         fprintf(stderr, "Linarium: downloading %s from Apple (%lld bytes)\n", base, (long long)m->compressed);
         char range[80];
@@ -350,6 +364,7 @@ int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : "/var/ivm/firmware";
     if (mkdir(dir, 0755) != 0 && errno != EEXIST) die("could not create the firmware directory");
     setvbuf(stderr, NULL, _IONBF, 0);
+    linarium_show("Downloading iOS", 0);
     fprintf(stderr, "Linarium: fetching iOS 27.2.1 for iPhone14,7 from Apple\n");
     struct member plan[NMEM];
     memset(plan, 0, sizeof plan);

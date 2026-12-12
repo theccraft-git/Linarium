@@ -45,4 +45,4 @@ The installable app is Andarium. Start still opens the same session. The boot lo
 
 Download the `iVM` artifact (`iVM.ipa` and `Linarium.entitlements`). On Windows, open the IPA in Sideloadly, sign it with the same Apple ID you use for Andarium, and include `Linarium.entitlements` (increased memory limit and extended virtual addressing). Then trust that Apple ID under Settings → General → VPN & Device Management.
 
-The home screen name is Linarium. Start boots the Linux kernel. The first start downloads iOS 27.2.1 for iPhone 14 from Apple (about 11 GB) and installs it. That needs about 50 GB free on the iPad. The picture stays black until the download and the install finish, then iLinux starts the system.
+The home screen name is Linarium. Start boots the Linux kernel. The first start downloads iOS 27.2.1 for iPhone 14 from Apple (about 11 GB) and installs it. That needs about 50 GB free on the iPad. The boot screen shows a bar for that download and install. When it finishes, iLinux starts the system.
